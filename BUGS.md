@@ -42,7 +42,7 @@
 | B19   | 🟡 | `server/database.py` | `_setup_indexes()` never called on the server side | ✅ Fixed | `tests/test_config.py` |
 | B20   | 🟡 | config plumbing | Split refresh knobs (`AUTO_REFRESH_SEC` vs `AUTO_REFRESH_INTERVAL`); client `AUTO_REFRESH`/`WEBHOOK` fields dead | ✅ Fixed | `tests/test_config.py` |
 | B21   | 🟡 | client + `server/database.py` | `return_document=True` (deprecated style) instead of `ReturnDocument.AFTER` | ✅ Fixed | `tests/test_config.py` |
-| B22   | ⚪ | repo hygiene | No `.gitignore`, no tests, no LICENSE file | 🟡 Partial | `tests/test_packaging.py` |
+| B22   | ⚪ | repo hygiene | No `.gitignore`, no tests, no LICENSE file | ✅ Fixed | `tests/test_packaging.py` |
 
 ## Bug details
 
@@ -179,9 +179,8 @@
 
 ### B22 · ⚪ · repo hygiene — no `.gitignore`, tests, or LICENSE
 - **Root cause:** the repo shipped without a `.gitignore`, any tests, or a `LICENSE`, so build artifacts were untracked and there was no automated verification.
-- **Fix:** added `.gitignore` (Python / venv / cache / log / env patterns), `pytest.ini`, a `tests/` suite (7 modules, 56 tests), and this `BUGS.md`.
-- **Remaining:** no `LICENSE` file yet — optional; add one if the project is published (see README).
-- **Test:** `tests/test_packaging.py::test_repo_hygiene_files_exist`, `::test_gitignore_covers_artifacts`.
-- **Status:** 🟡 Partial
+- **Fix:** added `.gitignore` (Python / venv / cache / log / env patterns), `pytest.ini`, a `tests/` suite (7 modules, 56 tests), this `BUGS.md`, and an **MIT `LICENSE`** (© 2026 PulseTether contributors); `pyproject.toml` now declares `license`.
+- **Test:** `tests/test_packaging.py::test_repo_hygiene_files_exist` (asserts the `LICENSE` exists), `::test_gitignore_covers_artifacts`.
+- **Status:** ✅ Fixed
 
 <!-- BUG-DETAILS -->

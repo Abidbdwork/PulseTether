@@ -124,6 +124,7 @@ PulseTether/
 │   └── test_live.py           # Live MongoDB + HTTP e2e (skipped without Mongo)
 ├── .gitignore                 # Caches, venv, logs, env files
 ├── BUGS.md                    # Authoritative bug register (root cause / fix / test)
+├── LICENSE                    # MIT license
 ├── pyproject.toml             # Project metadata
 ├── pytest.ini                 # Pytest configuration
 ├── requirements-dev.txt       # req.txt + pytest + mongomock
@@ -509,7 +510,7 @@ One document per script, incremented with `$inc` + `upsert` every time a run sta
 | KI-13 | 🟡 | cosmetic cluster fixed (`Running...`, no bogus `Z`, docstring header, `return None`, unused repo methods, credentials) | ✅ Fixed |
 | KI-14 | 🟠 | every example bootstraps `sys.path` from `__file__` (cwd-independent) | ✅ Fixed |
 
-The later-round defects **B15–B22** (lazy client repository, `TERMINATED` preserved through `__exit__`, module-relative `server/app.log`, detail-page auto-refresh, server-side index setup, a single refresh knob, `ReturnDocument.AFTER`, and repo hygiene) are tracked in [`BUGS.md`](BUGS.md) as well — all ✅ Fixed except **B22** (🟡 Partial: no `LICENSE` file yet).
+The later-round defects **B15–B22** (lazy client repository, `TERMINATED` preserved through `__exit__`, module-relative `server/app.log`, detail-page auto-refresh, server-side index setup, a single refresh knob, `ReturnDocument.AFTER`, and repo hygiene) are tracked in [`BUGS.md`](BUGS.md) as well — **all ✅ Fixed** (B22 now includes an MIT `LICENSE`).
 
 ---
 
@@ -554,4 +555,6 @@ The later-round defects **B15–B22** (lazy client repository, `TERMINATED` pres
 
 ## License
 
-This repository does not ship a `LICENSE` file yet — all rights are reserved until one is added.
+Released under the **MIT License** — see [`LICENSE`](LICENSE).
+
+© 2026 PulseTether contributors.

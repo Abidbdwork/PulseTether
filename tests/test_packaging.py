@@ -36,12 +36,13 @@ def test_dev_requirements_pull_runtime_and_test_deps():
 
 
 def test_repo_hygiene_files_exist():
-    """B22: .gitignore, pytest.ini, tests/, BUGS.md all present."""
+    """B22: .gitignore, pytest.ini, tests/, BUGS.md, LICENSE all present."""
     assert (ROOT / ".gitignore").exists()
     assert (ROOT / "pytest.ini").exists()
     assert (ROOT / "requirements-dev.txt").exists()
     assert (ROOT / "tests").is_dir()
     assert (ROOT / "BUGS.md").exists()
+    assert (ROOT / "LICENSE").exists()
 
 
 def test_gitignore_covers_artifacts():

@@ -9,4 +9,6 @@ dependencies = [
     "waitress>=3.0",
     "requests>=2.31",
     "w3lib>=2.1",
+    "pytest>=8.4.2",
+    "mongomock>=4.3.0",
 ]

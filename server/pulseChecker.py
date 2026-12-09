@@ -5,6 +5,7 @@ import uuid
 from logging.handlers import RotatingFileHandler
 from flask import Flask, render_template, jsonify, request, g
 from werkzeug.exceptions import HTTPException
+from config import CONFIG
 from database import MongoRepository
 
 
@@ -14,11 +15,13 @@ def create_app() -> Flask:
     # ─────────────────────────────────────────────────────────────
     # 1. CONFIGURATION (12-Factor: Env vars > hardcoding)
     # ─────────────────────────────────────────────────────────────
+    # Resolution order: environment variable > server/config.json > hard default.
+    # KI-3/KI-5: DB_NAME and MONGO_URI now honour env vars AND config.json.
     app.config.update({
         "SECRET_KEY": os.environ.get("FLASK_SECRET_KEY", os.urandom(32)),
-        "AUTO_REFRESH_INTERVAL": int(os.environ.get("AUTO_REFRESH_INTERVAL", "30")),
-        "MONGO_URI": os.environ.get("MONGO_URI", "mongodb://localhost:27017"),
-        "DB_NAME": os.environ.get("DB_NAME", "scripts_db"),
+        "AUTO_REFRESH_INTERVAL": int(os.environ.get("AUTO_REFRESH_INTERVAL", str(CONFIG.AUTO_REFRESH))),
+        "MONGO_URI": os.environ.get("MONGO_URI", CONFIG.MONGO_URI),
+        "DB_NAME": os.environ.get("DB_NAME", CONFIG.DB_NAME),
         "MAX_PAGE_SIZE": int(os.environ.get("MAX_PAGE_SIZE", "50")),
         "LOG_LEVEL": os.environ.get("LOG_LEVEL", "INFO"),
         "MAX_CONTENT_LENGTH": 1 * 1024 * 1024  # 1MB request limit
@@ -27,18 +30,30 @@ def create_app() -> Flask:
     # ─────────────────────────────────────────────────────────────
     # 2. STRUCTURED LOGGING & OBSERVABILITY
     # ─────────────────────────────────────────────────────────────
-    log_handler = RotatingFileHandler("app.log", maxBytes=10_000_000, backupCount=3)
-    log_handler.setFormatter(logging.Formatter(
-        "%(asctime)s [%(levelname)s] %(name)s:%(lineno)d | %(message)s"
-    ))
-    app.logger.addHandler(log_handler)
-    app.logger.setLevel(getattr(logging, app.config["LOG_LEVEL"]))
+    # B17: always log next to this module, never into whatever CWD the server
+    #      happened to be started from.  KI-7: never attach the handler twice.
+    log_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app.log")
+    already_logging = any(
+        isinstance(h, RotatingFileHandler)
+        and getattr(h, "baseFilename", None) == log_file
+        for h in app.logger.handlers
+    )
+    if not already_logging:
+        log_handler = RotatingFileHandler(log_file, maxBytes=10_000_000, backupCount=3)
+        log_handler.setFormatter(logging.Formatter(
+            "%(asctime)s [%(levelname)s] %(name)s:%(lineno)d | %(message)s"
+        ))
+        app.logger.addHandler(log_handler)
+    app.logger.setLevel(getattr(logging, app.config["LOG_LEVEL"], logging.INFO))
 
     # ─────────────────────────────────────────────────────────────
     # 3. DATABASE INITIALIZATION
     # ─────────────────────────────────────────────────────────────
-    # app.mongo_repo = MongoRepository(uri=app.config["MONGO_URI"], db_name=app.config["DB_NAME"])
-    app.mongo_repo = MongoRepository()
+    # KI-5: honour the env-var-aware values computed above (env > config.json).
+    app.mongo_repo = MongoRepository(
+        uri=app.config["MONGO_URI"],
+        db_name=app.config["DB_NAME"],
+    )
 
     # ─────────────────────────────────────────────────────────────
     # 4. MIDDLEWARE (Security, Timing, Request ID)
@@ -89,8 +104,10 @@ def create_app() -> Flask:
         if not script_name or len(script_name) > 255:
             return jsonify({"error": "Invalid script name"}), 400
 
+        # KI-6: clamp per_page into [1, MAX_PAGE_SIZE] so ?per_page=0 or a
+        #       negative value can no longer trigger ZeroDivisionError below.
         page = max(1, request.args.get("page", 1, type=int))
-        per_page = min(request.args.get("per_page", 20, type=int), app.config["MAX_PAGE_SIZE"])
+        per_page = max(1, min(request.args.get("per_page", 20, type=int), app.config["MAX_PAGE_SIZE"]))
         skip = (page - 1) * per_page
 
         try:
@@ -106,6 +123,7 @@ def create_app() -> Flask:
                 .limit(per_page)
             )
 
+            pages = (total + per_page - 1) // per_page
             return render_template(
                 "detail.html",
                 script_name=script_name,
@@ -113,7 +131,8 @@ def create_app() -> Flask:
                 page=page,
                 per_page=per_page,
                 total=total,
-                pages=(total + per_page - 1) // per_page
+                pages=pages,
+                refresh=app.config["AUTO_REFRESH_INTERVAL"],  # B18: auto-refresh detail view too
             )
         except Exception as e:
             app.logger.error(f"Script detail failed for '{script_name}': {e}", exc_info=True)
@@ -155,5 +174,5 @@ def create_app() -> Flask:
 app = create_app()
 
 if __name__ == "__main__":
-    # Development fallback only
-    app.run(host="0.0.0.0", port=5000, debug=False)
+    # Development fallback only — KI-11: host/port come from config.json now.
+    app.run(host=CONFIG.DASHBOARD_HOST, port=CONFIG.DASHBOARD_PORT, debug=False)

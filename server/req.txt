@@ -1,6 +1,7 @@
-fastapi
-jinja2
-psutil
-pymongo
-python-multipart
-waitress
+# PulseTether server runtime dependencies
+# Install with:  pip install -r server/req.txt
+flask>=3.0
+pymongo>=4.6
+waitress>=3.0
+requests>=2.31
+w3lib>=2.1        # used by examples/multi_stage_job.py

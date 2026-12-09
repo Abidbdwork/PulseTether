@@ -77,7 +77,8 @@
                             </span>
                             <small class="text-body-secondary" style="font-size: 0.75rem;">
                                 <script>
-                                    document.write(new Date("{{ run.start_time.isoformat() }}Z").toLocaleString(undefined, {
+                                    document.write(new Date("{{ run.start_time.isoformat() }}").toLocaleString(undefined, {
+{# KI-13b: dropped the bogus trailing "Z" (isoformat() already has +00:00). #}
                                         month: 'short', day: 'numeric', hour: '2-digit', minute:'2-digit', second:'2-digit'
                                     }));
                                 </script>

@@ -36,7 +36,9 @@
                     <small class="text-body-secondary">
                         <i class="bi bi-calendar3 me-1"></i>
                         <script>
-                            document.write(new Date("{{ run.start_time.isoformat() }}Z").toLocaleString());
+                            document.write(new Date("{{ run.start_time.isoformat() }}").toLocaleString());
+{# KI-13b: isoformat() already carries "+00:00" — the old trailing "Z" made
+   some browsers parse the timestamp twice / fail outright. #}
                         </script>
                     </small>
                 </div>
@@ -56,7 +58,9 @@
                             <div class="card-body">
                                 <h6 class="text-body-secondary border-bottom pb-2 mb-3"><i class="bi bi-cpu me-2"></i>Telemetry</h6>
                                 <ul class="list-unstyled mb-4">
-                                    <li class="mb-2"><strong>Duration:</strong> <span class="text-body-secondary">{{ run.duration_sec|default('Running...') }}s</span></li>
+                                    <li class="mb-2"><strong>Duration:</strong> <span class="text-body-secondary">{% if run.duration_sec is not none %}{{ run.duration_sec }}s{% else %}<span class="text-primary fst-italic"><i class="bi bi-arrow-repeat me-1"></i>Running...</span>{% endif %}</span></li>
+{# KI-13a: was `{{ run.duration_sec|default('Running...') }}s` which rendered
+   the literal string "Running...s" for in-flight runs. #}
                                     <li class="mb-2"><strong>Node:</strong> <span class="text-body-secondary">{{ run.sys_info.node }}</span></li>
                                     <li class="mb-2"><strong>Environment:</strong> <span class="text-body-secondary">{{ run.sys_info.os }} <span class="badge bg-secondary ms-1">Python {{ run.sys_info.python_version }}</span></span></li>
                                 </ul>
@@ -128,5 +132,28 @@
     <h4 class="fw-normal">No Telemetry Found</h4>
     <p>This script has not executed yet, or its logs have been purged from the matrix.</p>
 </div>
+{% endif %}
+
+{% if pages and pages > 1 %}
+{# KI-9: render the pagination the server already computes (page/per_page/total/pages). #}
+<nav aria-label="Run history pagination" class="mt-4">
+    <ul class="pagination justify-content-center">
+        <li class="page-item {{ 'disabled' if page <= 1 }}">
+            <a class="page-link" href="?page={{ page - 1 }}&per_page={{ per_page }}" aria-label="Previous">
+                <i class="bi bi-chevron-left"></i>
+            </a>
+        </li>
+        {% for p in range(1, pages + 1) %}
+        <li class="page-item {{ 'active' if p == page }}">
+            <a class="page-link" href="?page={{ p }}&per_page={{ per_page }}">{{ p }}</a>
+        </li>
+        {% endfor %}
+        <li class="page-item {{ 'disabled' if page >= pages }}">
+            <a class="page-link" href="?page={{ page + 1 }}&per_page={{ per_page }}" aria-label="Next">
+                <i class="bi bi-chevron-right"></i>
+            </a>
+        </li>
+    </ul>
+</nav>
 {% endif %}
 {% endblock %}

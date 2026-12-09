@@ -1,6 +1,6 @@
 """
-script_tracker.py
------------------
+pulse_tracker.py
+----------------
 Drop-in tracker for any Python script.
 
 USAGE — context manager:
@@ -56,6 +56,73 @@ _TOP_LEVEL_FIELDS = frozenset({
 
 
 # ---------------------------------------------------------------------------
+# Process-global hook registry (KI-8)
+# ---------------------------------------------------------------------------
+# Previously every ScriptTracker() instance registered its own atexit
+# callback, wrapped threading.excepthook (nesting one layer deeper each time)
+# and re-installed the signal handlers.  Scripts creating trackers in a loop
+# grew state unboundedly and a single error could be reported N times.
+# Now: the hooks are installed exactly once per process and dispatch to every
+# tracker that is currently inside a tracked context.
+_LIVE_TRACKERS: list["ScriptTracker"] = []
+_process_hooks_installed: bool = False
+
+
+def _install_process_hooks() -> None:
+    """Install the atexit / signal / threading.excepthook dispatchers once."""
+    global _process_hooks_installed
+    if _process_hooks_installed:
+        return
+    _process_hooks_installed = True
+
+    import atexit
+
+    def _global_atexit() -> None:
+        for tracker in list(_LIVE_TRACKERS):
+            tracker._atexit_handler()
+
+    # Layer 1: atexit fires on sys.exit(), end-of-script, Ctrl+C, SIGTERM.
+    # os._exit() (and SIGKILL) are the only exits it misses.
+    atexit.register(_global_atexit)
+
+    def _global_signal_handler(signum, frame) -> None:
+        for tracker in list(_LIVE_TRACKERS):
+            tracker._signal_handler(signum, frame)
+        # Layer 2: restore the default handler and re-raise so the process
+        # actually exits.
+        try:
+            signal.signal(signum, signal.SIG_DFL)
+        except (OSError, ValueError):
+            pass
+        os.kill(os.getpid(), signum)
+
+    _sigs = [signal.SIGINT, signal.SIGTERM]
+    if hasattr(signal, "SIGHUP"):   _sigs.append(signal.SIGHUP)    # terminal closed / SSH drop
+    if hasattr(signal, "SIGBREAK"): _sigs.append(signal.SIGBREAK)  # Windows Ctrl+Break
+    if hasattr(signal, "SIGABRT"):  _sigs.append(signal.SIGABRT)   # abort() / some crashes
+
+    for sig in _sigs:
+        try:
+            signal.signal(sig, _global_signal_handler)
+        except (OSError, ValueError):
+            pass  # can only register signals on the main thread
+
+    import threading
+    _orig_excepthook = threading.excepthook
+
+    def _global_thread_excepthook(args) -> None:
+        # Layer 3: uncaught exceptions in worker threads.
+        for tracker in list(_LIVE_TRACKERS):
+            tracker._mark_terminated(
+                reason="Uncaught exception in thread " + repr(args.thread.name) + ": "
+                       + args.exc_type.__name__ + ": " + str(args.exc_value)
+            )
+        _orig_excepthook(args)
+
+    threading.excepthook = _global_thread_excepthook
+
+
+# ---------------------------------------------------------------------------
 # Retry decorator for MongoDB operations
 # ---------------------------------------------------------------------------
 def _retry_mongo(retries: int = 3, delay: float = 1.0):
@@ -82,8 +149,9 @@ def _retry_mongo(retries: int = 3, delay: float = 1.0):
 class _Config:
     MONGO_URI: str
     DB_NAME: str
-    AUTO_REFRESH: int
-    WEBHOOK: str
+    AUTO_REFRESH: int   # B20: reserved — refresh hint. The server owns
+                        # AUTO_REFRESH_INTERVAL; this knob is unused client-side.
+    WEBHOOK: str        # B20: reserved — future alert webhook target.
 
 
 def _load_config() -> _Config:
@@ -125,11 +193,12 @@ class _MongoRepository:
 
     @_retry_mongo()
     def get_next_run_number(self, script_name: str) -> int:
+        from pymongo import ReturnDocument  # B21: not the deprecated bare True
         doc = self.db.counters.find_one_and_update(
             {"_id": script_name},
             {"$inc": {"seq": 1}},
             upsert=True,
-            return_document=True,
+            return_document=ReturnDocument.AFTER,
         )
         return doc["seq"]
 
@@ -168,7 +237,20 @@ class ScriptTracker:
         ScriptTracker.patch(key=value, ...)  # same as set(), from anywhere in code
     """
 
-    _repo = _MongoRepository()
+    # B15: test/embedding seam — assign a fake repository here (e.g. mongomock).
+    _repository_override: Optional[Any] = None
+
+    @property
+    def _repo(self) -> "_MongoRepository":
+        """
+        B15: lazily build the singleton repository. Importing this module must
+        NOT require a reachable MongoDB; a connection error (if any) surfaces
+        only on first *use* — entering a tracking context.
+        """
+        override = ScriptTracker._repository_override
+        if override is not None:
+            return override
+        return _MongoRepository()
 
     def __init__(self, script_name=None, group: Optional[str] = None):
         # Support @ScriptTracker (no parens) — script_name will be the function
@@ -200,40 +282,14 @@ class ScriptTracker:
         self._orig_requests_send               = None
         self._orig_urllib_open                 = None
         self._terminated:      bool            = False
-        self._orig_thread_excepthook           = None
 
     def _register_signals(self):
-        import atexit
-        import threading
-
-        # Layer 1: atexit fires on sys.exit(), end-of-script, Ctrl+C, SIGTERM,
-        # os._exit() is the only normal exit it misses (and SIGKILL which nobody catches).
-        atexit.register(self._atexit_handler)
-
-        # Layer 2: signals
-        _sigs = [signal.SIGINT, signal.SIGTERM]
-        if hasattr(signal, "SIGHUP"):   _sigs.append(signal.SIGHUP)   # terminal closed / SSH drop
-        if hasattr(signal, "SIGBREAK"): _sigs.append(signal.SIGBREAK) # Windows Ctrl+Break
-        if hasattr(signal, "SIGABRT"):  _sigs.append(signal.SIGABRT)  # abort() / some crashes
-
-        for sig in _sigs:
-            try:
-                signal.signal(sig, self._signal_handler)
-            except (OSError, ValueError):
-                pass  # can only register signals on the main thread
-
-        # Layer 3: uncaught exceptions in worker threads
-        _orig = threading.excepthook
-        self._orig_thread_excepthook = _orig
-
-        def _thread_excepthook(args):
-            self._mark_terminated(
-                reason="Uncaught exception in thread " + repr(args.thread.name) + ": "
-                       + args.exc_type.__name__ + ": " + str(args.exc_value)
-            )
-            _orig(args)
-
-        threading.excepthook = _thread_excepthook
+        """
+        KI-8: the three hook layers (atexit / signals / threading.excepthook)
+        are installed exactly once per process by _install_process_hooks() and
+        dispatch to every tracker currently in _LIVE_TRACKERS.
+        """
+        _install_process_hooks()
 
     # ------------------------------------------------------------------
     # Name / sys info helpers
@@ -296,18 +352,28 @@ class ScriptTracker:
         self.run_id = self._repo.save_run(run_data)
         self._enable_http_tracking()
         self._cv_token = _current_tracker.set(self)
+        _LIVE_TRACKERS.append(self)  # KI-8: global hooks dispatch to this tracker
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         self._disable_http_tracking()
-        self._restore_thread_excepthook()
+
+        try:
+            _LIVE_TRACKERS.remove(self)  # KI-8: this tracker's run is over
+        except ValueError:
+            pass
 
         if self._cv_token is not None:
             _current_tracker.reset(self._cv_token)
 
         # Resolve final status FIRST — only override if the user didn't set
         # a custom status (e.g. "WARNING", "SKIPPED") during the run.
-        if exc_type:
+        if self._terminated:
+            # B16: a signal / thread hook already marked this run TERMINATED
+            # (and persisted it to Mongo).  Ctrl+C raises KeyboardInterrupt
+            # through __exit__ — TERMINATED must not be clobbered to FAILED.
+            self.status = "TERMINATED"
+        elif exc_type:
             self.status = "FAILED"
         elif self.status == "RUNNING":
             # Normal completion — no custom status was set
@@ -565,12 +631,6 @@ class ScriptTracker:
     # Signal handler
     # ------------------------------------------------------------------
 
-    def _restore_thread_excepthook(self) -> None:
-        import threading
-        if self._orig_thread_excepthook is not None:
-            threading.excepthook = self._orig_thread_excepthook
-            self._orig_thread_excepthook = None
-
     def _mark_terminated(self, reason: str = "TERMINATED") -> None:
         """Write TERMINATED to Mongo once, idempotently."""
         if not self.run_id:
@@ -602,15 +662,13 @@ class ScriptTracker:
             self._mark_terminated(reason="atexit: process exited while status was RUNNING")
 
     def _signal_handler(self, signum, frame) -> None:
-        """Handles SIGINT, SIGTERM, SIGHUP, SIGBREAK, SIGABRT."""
+        """
+        Marks this run TERMINATED (idempotently).  The process-global
+        dispatcher installed by _install_process_hooks() restores the default
+        handler and re-raises the signal so the process actually exits (KI-8).
+        """
         sig_name = signal.Signals(signum).name if hasattr(signal, "Signals") else str(signum)
         self._mark_terminated(reason=f"Signal received: {sig_name}")
-        # Restore default handler and re-raise so the process actually exits
-        try:
-            signal.signal(signum, signal.SIG_DFL)
-        except (OSError, ValueError):
-            pass
-        os.kill(os.getpid(), signum)
 
     # ------------------------------------------------------------------
     # Repr
@@ -624,7 +682,7 @@ class ScriptTracker:
 
 
 # ---------------------------------------------------------------------------
-# Smoke test  (python script_tracker.py)
+# Smoke test  (python pulse_tracker.py)
 # ---------------------------------------------------------------------------
 if __name__ == "__main__":
     print("Running smoke test …\n")

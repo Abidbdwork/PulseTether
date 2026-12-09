@@ -1,0 +1,21 @@
+{% extends "layout.html" %}
+
+{# KI-4: this file was missing — the dashboard's 500 branch
+   (render_template("error.html", error=...)) crashed with TemplateNotFound
+   instead of showing a friendly page. #}
+{% block content %}
+<div class="d-flex justify-content-center py-5">
+    <div class="card border-danger bg-danger bg-opacity-10 shadow-sm text-center hover-elevate" style="max-width: 560px;">
+        <div class="card-header bg-danger text-white fw-bold">
+            <i class="bi bi-exclamation-triangle-fill me-2"></i>PulseTether — Dashboard Error
+        </div>
+        <div class="card-body">
+            <h1 class="display-6 fw-bold text-danger mb-3">500</h1>
+            <p class="lead mb-4">{{ error | default("Unable to load dashboard data") }}</p>
+            <a href="/" class="btn btn-outline-danger rounded-pill px-4 hover-elevate">
+                <i class="bi bi-arrow-left me-1"></i>Back to Dashboard
+            </a>
+        </div>
+    </div>
+</div>
+{% endblock %}

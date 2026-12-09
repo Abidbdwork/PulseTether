@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <title>PulseTether Dashboard</title>
+    {% if refresh %}
+    <meta http-equiv="refresh" content="{{ refresh }}">
+    {% endif %}
+
+    <!-- Bootstrap 5.3 & Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+
+    <!-- The Ninja Technique: Prevent FOUC (Flash of Unstyled Content) -->
+    <script>
+        const savedTheme = localStorage.getItem('panopticon_theme') || 'dark';
+        document.documentElement.setAttribute('data-bs-theme', savedTheme);
+    </script>
+
+    <style>
+        body { transition: background-color 0.3s ease, color 0.3s ease; }
+        .navbar-brand { font-weight: 700; letter-spacing: 0.5px; }
+        .hover-elevate:hover { transform: translateY(-2px); transition: transform 0.2s; }
+    </style>
+</head>
+<body class="bg-body-tertiary">
+
+    <!-- Modern Navbar with Theme Toggle -->
+    <nav class="navbar navbar-expand-lg mb-4 shadow-sm border-bottom" style="background-color: var(--bs-body-bg);">
+        <div class="container align-items-center">
+            <a class="navbar-brand text-body" href="/">
+                <i class="bi bi-eye text-primary me-2"></i>PulseTether Monitor
+            </a>
+            <button class="btn btn-outline-secondary rounded-circle shadow-sm" id="theme-toggle" title="Toggle Theme" style="width: 40px; height: 40px;">
+                <i class="bi bi-moon-stars" id="theme-icon"></i>
+            </button>
+        </div>
+    </nav>
+
+    <div class="container pb-5">
+        {% block content %}{% endblock %}
+    </div>
+
+    <!-- Bootstrap Muscle -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- Theme Toggler Logic -->
+    <script>
+        const themeToggleBtn = document.getElementById('theme-toggle');
+        const themeIcon = document.getElementById('theme-icon');
+        const htmlTag = document.documentElement;
+
+        function updateIcon(theme) {
+            if (theme === 'dark') {
+                themeIcon.classList.replace('bi-moon-stars', 'bi-sun-fill');
+                themeToggleBtn.classList.replace('btn-outline-secondary', 'btn-outline-warning');
+            } else {
+                themeIcon.classList.replace('bi-sun-fill', 'bi-moon-stars');
+                themeToggleBtn.classList.replace('btn-outline-warning', 'btn-outline-secondary');
+            }
+        }
+
+        updateIcon(htmlTag.getAttribute('data-bs-theme'));
+
+        themeToggleBtn.addEventListener('click', () => {
+            const currentTheme = htmlTag.getAttribute('data-bs-theme');
+            const newTheme = currentTheme === 'light' ? 'dark' : 'light';
+            htmlTag.setAttribute('data-bs-theme', newTheme);
+            localStorage.setItem('panopticon_theme', newTheme);
+            updateIcon(newTheme);
+        });
+    </script>
+</body>
+</html>

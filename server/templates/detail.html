@@ -1,0 +1,132 @@
+{% extends "layout.html" %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2 class="h3 mb-1">Execution History: <code class="text-primary fs-4">{{ script_name }}</code></h2>
+        <p class="text-body-secondary mb-0 small">Deep dive telemetry and stack traces.</p>
+    </div>
+    <a href="/" class="btn btn-outline-secondary rounded-pill px-3 hover-elevate">
+        <i class="bi bi-arrow-left me-1"></i>Back to Dashboard
+    </a>
+</div>
+
+{% if runs %}
+<div class="accordion shadow-sm border-0 rounded-4 overflow-hidden" id="runsAccordion">
+    {% for run in runs %}
+    <div class="accordion-item border-0 border-bottom">
+        <h2 class="accordion-header" id="heading{{ loop.index }}">
+            <button class="accordion-button {{ 'collapsed' if not loop.first else '' }} bg-body"
+                    type="button" data-bs-toggle="collapse"
+                    data-bs-target="#collapse{{ loop.index }}"
+                    aria-expanded="{{ 'true' if loop.first else 'false' }}"
+                    aria-controls="collapse{{ loop.index }}">
+
+                <div class="d-flex align-items-center w-100 me-3">
+                    <strong class="me-3 fs-5">#{{ run.run_number }}</strong>
+
+                    <span class="badge rounded-pill px-3 py-2 fw-medium me-auto
+                        {% if run.status == 'SUCCESS' %}bg-success bg-opacity-10 text-success border border-success border-opacity-25
+                        {% elif run.status == 'FAILED' %}bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25
+                        {% elif run.status == 'RUNNING' %}bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25
+                        {% else %}bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25{% endif %}">
+                        {{ run.status }}
+                    </span>
+
+                    <small class="text-body-secondary">
+                        <i class="bi bi-calendar3 me-1"></i>
+                        <script>
+                            document.write(new Date("{{ run.start_time.isoformat() }}Z").toLocaleString());
+                        </script>
+                    </small>
+                </div>
+            </button>
+        </h2>
+
+        <div id="collapse{{ loop.index }}"
+             class="accordion-collapse collapse {{ 'show' if loop.first else '' }}"
+             aria-labelledby="heading{{ loop.index }}"
+             data-bs-parent="#runsAccordion">
+
+            <div class="accordion-body bg-body-tertiary">
+                <div class="row g-4">
+                    <!-- Column 1: System Metrics & Requests -->
+                    <div class="col-md-6">
+                        <div class="card border-0 shadow-sm h-100 bg-body">
+                            <div class="card-body">
+                                <h6 class="text-body-secondary border-bottom pb-2 mb-3"><i class="bi bi-cpu me-2"></i>Telemetry</h6>
+                                <ul class="list-unstyled mb-4">
+                                    <li class="mb-2"><strong>Duration:</strong> <span class="text-body-secondary">{{ run.duration_sec|default('Running...') }}s</span></li>
+                                    <li class="mb-2"><strong>Node:</strong> <span class="text-body-secondary">{{ run.sys_info.node }}</span></li>
+                                    <li class="mb-2"><strong>Environment:</strong> <span class="text-body-secondary">{{ run.sys_info.os }} <span class="badge bg-secondary ms-1">Python {{ run.sys_info.python_version }}</span></span></li>
+                                </ul>
+
+                                <h6 class="text-body-secondary border-bottom pb-2 mb-3"><i class="bi bi-globe me-2"></i>Network Activity</h6>
+                                {% if run.requests %}
+                                    <div class="d-flex gap-2 flex-wrap">
+                                        {% for code, count in run.requests.items() %}
+                                            <span class="badge border bg-body text-body shadow-sm fs-6">HTTP {{ code }} <span class="badge bg-secondary ms-1">{{ count }}</span></span>
+                                        {% endfor %}
+                                    </div>
+                                {% else %}
+                                    <p class="text-body-secondary fst-italic small mb-0">No external requests recorded.</p>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Column 2: Custom Metadata -->
+                    <div class="col-md-6">
+                        <div class="card border-0 shadow-sm h-100 bg-body">
+                            <div class="card-body">
+                                <h6 class="text-body-secondary border-bottom pb-2 mb-3"><i class="bi bi-tags me-2"></i>Custom Fields</h6>
+                                {% if run.custom_fields %}
+                                    <div class="table-responsive">
+                                        <table class="table table-sm table-bordered mb-0 align-middle">
+                                            <tbody>
+                                                {% for key, val in run.custom_fields.items() %}
+                                                <tr>
+                                                    <th class="bg-body-tertiary w-50 text-body-secondary fw-medium px-3 py-2">{{ key }}</th>
+                                                    <td class="text-break px-3 py-2">{{ val }}</td>
+                                                </tr>
+                                                {% endfor %}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                {% else %}
+                                    <p class="text-body-secondary fst-italic small mb-0">No custom metadata injected.</p>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Row 3: The Error Traceback -->
+                {% if run.error %}
+                <div class="row mt-4">
+                    <div class="col-12">
+                        <div class="card border-danger bg-danger bg-opacity-10 shadow-sm">
+                            <div class="card-header bg-danger text-white fw-bold">
+                                <i class="bi bi-bug-fill me-2"></i>Fatal Traceback
+                            </div>
+                            <div class="card-body p-0">
+                                <pre class="m-0 p-3 text-danger" style="overflow-x: auto; font-size: 0.85rem;"><code>{{ run.error }}</code></pre>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
+
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="text-center py-5 text-body-secondary">
+    <i class="bi bi-inbox fs-1 d-block mb-3"></i>
+    <h4 class="fw-normal">No Telemetry Found</h4>
+    <p>This script has not executed yet, or its logs have been purged from the matrix.</p>
+</div>
+{% endif %}
+{% endblock %}

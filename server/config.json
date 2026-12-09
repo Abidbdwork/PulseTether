@@ -1,0 +1,8 @@
+{
+  "mongo_uri": "mongodb://ad:mlWp@0.0.0.0:8000",
+  "db_name": "build_monitoring",
+  "dashboard_host": "0.0.0.0",
+  "dashboard_port": 8888,
+  "alert_webhook": "https://hooks.slack.com/services/your/webhook",
+  "auto_refresh_sec": 3
+}
